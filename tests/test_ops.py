@@ -388,20 +388,21 @@ def test_real_executor_deadline_connection_keeps_slot_and_shutdown_pending(monke
     asyncio.run(run())
 
 
-def test_other_session_guard_wait_is_included_in_queue_timing():
+def test_revision_cleanup_holds_its_slot_without_blocking_other_sessions():
     async def run():
-        from enterprise_query.ops import OpsRuntime
         sql_entered, sql_release = threading.Event(), threading.Event()
         cancel_entered, cancel_release = threading.Event(), threading.Event()
         class SQL(FakeExecutor):
             def execute(self, *args, **kwargs):
                 sql_entered.set()
-                assert sql_release.wait(2)
+                assert sql_release.wait(4)
                 return super().execute(*args, **kwargs)
             def cancel(self):
                 cancel_entered.set()
-                assert cancel_release.wait(2)
-        ops = OpsRuntime(executor_factory=SQL, provider=MockPlanner())
+                assert cancel_release.wait(4)
+        factories = iter([SQL, FakeExecutor, FakeExecutor])
+        from enterprise_query.ops import OpsRuntime
+        ops = OpsRuntime(executor_factory=lambda: next(factories)(), provider=MockPlanner())
         first, second = ops.create_session(), ops.create_session()
         original = asyncio.create_task(ops.ask(ops.epoch, question(first)))
         await until(sql_entered.is_set)
@@ -409,14 +410,33 @@ def test_other_session_guard_wait_is_included_in_queue_timing():
         await until(cancel_entered.is_set)
         independent = asyncio.create_task(ops.ask(ops.epoch, question(second, 'other')))
         try:
-            await until(lambda: ops.active == 3)
-            await asyncio.sleep(.08)
+            await until(independent.done)
+            assert independent.result()['answer']['status'] == 'answered'
+            await until(lambda: ops.active == 2)
+            assert not revised.done() and not original.done()
         finally:
             cancel_release.set()
             sql_release.set()
             await asyncio.gather(original, revised, independent)
         await until(lambda: ops.active == 0)
-        result = await ops.ask(ops.epoch, question(second, 'other'))
+        assert original.result()['answer']['status'] == 'rejected'
+        assert revised.result()['answer']['status'] == 'answered'
+        assert not ops.service.workers
+        assert revised.result()['timings']['total_seconds'] > 0
+    asyncio.run(run())
+
+
+def test_session_lock_wait_is_included_in_queue_timing():
+    async def run():
+        ops = runtime()
+        session = ops.create_session()
+        task = ops.service.tasks[session['session_id']]
+        async with task.lock:
+            job = asyncio.create_task(ops.ask(ops.epoch, question(session)))
+            await until(lambda: 'one' in ops.service.requests)
+            await asyncio.sleep(.08)
+            assert not job.done()
+        result = await job
         assert result['answer']['status'] == 'answered'
         assert result['timings']['queue_seconds'] >= .06
     asyncio.run(run())

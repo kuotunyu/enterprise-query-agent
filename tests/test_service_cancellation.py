@@ -133,27 +133,96 @@ def test_timeout_cancellation_keeps_the_event_loop_live():
     asyncio.run(run())
 
 
-@pytest.mark.xfail(reason='known limitation: ask() holds self.guard across the offloaded cancel',
-                   strict=True)
-def test_revision_cancellation_does_not_unblock_other_sessions():
-    """Offloading cancel frees the loop, not the process-wide guard.
+@pytest.mark.parametrize('observed', [False, True])
+def test_revision_cancellation_allows_other_sessions_to_finish(observed):
+    async def run():
+        gate = GatedCancel()
+        observer = (lambda *_: None) if observed else None
+        service = Service(GatedCancel, observer=observer)
+        service.tasks['s'] = Task(revision=1, executor=gate)
+        bump = asyncio.create_task(service.ask(req('bump', revision=2)))
+        try:
+            await spin(gate.entered.is_set)
+            other = await asyncio.wait_for(service.ask(req('other', 'other')), 1)
+            assert other.status == 'answered'
+            assert not bump.done()
+        finally:
+            gate.release.set()
+            await bump
+    asyncio.run(run())
 
-    ask() still holds self.guard while awaiting cancellation, so an unrelated
-    session's request cannot start until the cancel returns. Recorded as a
-    strict xfail: it flips to a failure the day a lock redesign fixes it, and
-    stops the loop-responsiveness fix above being read as a fix for this.
-    """
+
+@pytest.mark.parametrize('worker_exited', [False, True])
+def test_rapid_revisions_share_cleanup_even_after_executor_exits(worker_exited):
     async def run():
         gate = GatedCancel()
         service = Service(GatedCancel)
-        service.tasks['s'] = Task(revision=1)
-        service.tasks['s'].executor = gate
+        task = service.tasks['s'] = Task(revision=1, executor=gate)
         bump = asyncio.create_task(service.ask(req('bump', revision=2)))
-        other = asyncio.create_task(service.ask(req('other', session_id='other')))
+        await spin(gate.entered.is_set)
         try:
-            await spin(gate.entered.is_set)
-            await spin(other.done, timeout=.5)
+            # The old worker can finish before the cancellation socket returns.
+            if worker_exited:
+                task.executor = None
+            latest = asyncio.create_task(service.ask(req('next', revision=3)))
+            await spin(lambda: task.revision == 3, timeout=1)
+            duplicate = asyncio.create_task(service.ask(req('next', revision=3)))
+            conflict = await asyncio.wait_for(service.ask(req('next', 'other')), 1)
+            assert conflict.status == 'rejected'
+            assert not latest.done() and not duplicate.done()
+            assert task.calls == 0
         finally:
             gate.release.set()
-            await asyncio.gather(bump, other, return_exceptions=True)
+        old, answer, replay = await asyncio.gather(bump, latest, duplicate)
+        assert old.status == 'rejected'
+        assert answer.status == replay.status == 'answered'
+        assert answer.revision == replay.revision == 3
+        assert gate.calls == task.calls == 1
+        assert task.revision_cancel is None
+    asyncio.run(run())
+
+
+def test_disconnect_does_not_cancel_shared_cleanup_or_repeat_the_query():
+    async def run():
+        gate = GatedCancel()
+        service = Service(GatedCancel)
+        task = service.tasks['s'] = Task(revision=1, executor=gate)
+        request = req('bump', revision=2)
+        client = asyncio.create_task(service.ask(request))
+        await spin(gate.entered.is_set)
+        try:
+            client.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await client
+            retry = asyncio.create_task(service.ask(request))
+            assert 'bump' in service.requests
+            assert task.calls == 0
+        finally:
+            gate.release.set()
+        assert (await asyncio.wait_for(retry, 1)).status == 'answered'
+        assert task.calls == gate.calls == 1
+    asyncio.run(run())
+
+
+def test_cancel_failure_is_shared_redacted_and_does_not_poison_later_requests():
+    class Broken(GatedCancel):
+        def cancel(self):
+            super().cancel()
+            raise RuntimeError('sensitive detail')
+
+    async def run():
+        gate = Broken()
+        service = Service(GatedCancel)
+        task = service.tasks['s'] = Task(revision=1, executor=gate)
+        request = req('bump', revision=2)
+        first = asyncio.create_task(service.ask(request))
+        await spin(gate.entered.is_set)
+        retry = asyncio.create_task(service.ask(request))
+        gate.release.set()
+        answers = await asyncio.wait_for(asyncio.gather(first, retry), 1)
+        assert all(a.status == 'execution_error' and 'sensitive detail' not in a.model_dump_json()
+                   for a in answers)
+        assert gate.calls == 1 and task.calls == 0
+        task.executor = None
+        assert (await service.ask(req('after', revision=3))).status == 'answered'
     asyncio.run(run())

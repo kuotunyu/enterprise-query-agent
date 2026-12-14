@@ -78,6 +78,14 @@ another slot or provider/SQL execution. Reusing an ID for any different request
 (including a different session) is a conflict. Draining rejects new sessions and
 new requests but permits retained duplicate responses and cancellation.
 
+When a new revision supersedes an active SQL query, the service registers the
+request and releases the shared admission lock before waiting for cancellation.
+Later revisions in that session share the pending cleanup. Only the newest
+eligible revision may start planning after the prior query exits. Other sessions
+can proceed while cleanup runs, subject to the same capacity and provider limits.
+If cleanup raises an exception, callers sharing that request receive a redacted
+`execution_error`. A retry needs a new request ID and a higher revision.
+
 At most **500 sessions**, each with at most **32 retained request IDs**, are kept.
 A full request cache rejects new IDs; it does not evict entries promised for
 deduplication. Idle sessions and their requests are retained for **30 minutes**

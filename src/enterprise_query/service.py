@@ -16,6 +16,7 @@ class Task:
     started: float = field(default_factory=time.monotonic)
     cancelled: bool = False
     executor: object = None
+    revision_cancel: asyncio.Task | None = None
     attempts: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -85,23 +86,32 @@ class Service:
                 task=self.tasks.setdefault(request.session_id,Task())
                 if request.revision <= task.revision:
                     return AnswerEnvelope(status='rejected',message='此修訂已過期。',request_id=key,session_id=request.session_id,revision=request.revision)
-                if request.revision > task.revision:
-                    if task.executor is not None:
-                        # Executor.cancel does blocking socket work (connect, KILL
-                        # CONNECTION, SHOW PROCESSLIST poll); never on the loop thread.
-                        # self.guard is still held across this await: other sessions
-                        # queue, but the loop keeps serving.
-                        await self.run_worker(key,'cancel_seconds',task.executor.cancel)
-                    task.revision=request.revision
-                future=asyncio.create_task(self._run(request,task))
+                task.revision=request.revision
+                # Capture the old executor once. Further revisions share cleanup
+                # even if the old SQL worker clears task.executor in the meantime.
+                if task.executor is not None and task.revision_cancel is None:
+                    task.revision_cancel=asyncio.create_task(
+                        self.run_worker(key,'cancel_seconds',task.executor.cancel))
+                future=asyncio.create_task(self._run(request,task,task.revision_cancel))
                 self.requests[key]=future
                 self.fingerprints[key]=fingerprint
         answer=await asyncio.shield(future)
         return self._stamp(answer.model_copy(deep=True),request,self.tasks[request.session_id])
 
-    async def _run(self,r,t):
+    async def _run(self,r,t,cleanup):
+        # The old query owns t.lock until it exits. Let cancellation run before
+        # taking that lock, outside the global request registration section.
+        if cleanup is not None:
+            try:
+                await asyncio.shield(cleanup)
+            except Exception:
+                if t.revision_cancel is cleanup:
+                    t.revision_cancel=None
+                return AnswerEnvelope(status='execution_error',message='取消舊查詢失敗，請使用新的請求識別碼與較高修訂號重試。')
         queued=time.perf_counter()
         async with t.lock:
+            if t.revision_cancel is cleanup:
+                t.revision_cancel=None
             self.observe(r.request_id,'queue_seconds',time.perf_counter()-queued)
             started=time.monotonic()
             def envelope(status,message,**kwargs):
