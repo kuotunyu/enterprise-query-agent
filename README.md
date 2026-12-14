@@ -9,7 +9,16 @@
 
 <img src="reports/paid-ui-desktop.png" alt="工作台畫面：詢問 2018年7月GMV，回答 1027807.28 BRL 並附結果表與限制說明" width="760">
 
-*真模型（`openai`）模式的實際操作畫面：2018 年 7 月 delivered GMV **1,027,807.28 BRL**、6,159 筆訂單，與獨立核對值一致。*
+*上圖使用真模型（`openai`）與 Olist 歷史資料。快速開始預設載入合成資料，可免金鑰操作。*
+
+**第一次操作**　確認頁首顯示「MOCK · 規則示範」及 `synthetic-v1`。在新任務輸入「2018年7月營收多少」，按「查詢」，再點選「含運 GMV」。在「答案與依據」的結果表比對已送達訂單的商品金額加運費（`gmv`）和訂單數（`delivered_order_count`）。展開「查看查詢證據與執行用量」可核對 SQL 與參數。
+
+| 資料來源 | 2018 年 7 月 GMV | 訂單數 | 可直接核對 |
+|---|---:|---:|---|
+| 預設合成資料 `synthetic-v1`，使用 `mock` | 242.00 BRL | 3 | [澄清狀態與結果表](reports/mock-demo.json) |
+| 上圖的 Olist 歷史資料 | 1,027,807.28 BRL | 6,159 | [獨立核對紀錄中的 gmv 查詢](reports/real-data-validation.json) |
+
+兩列的資料集不同。要重現第一列可按下方「快速開始」操作，核對第二列可直接讀取已保存的紀錄，無須呼叫付費模型。
 
 ## SQL 安全防線
 
@@ -39,6 +48,8 @@
 ## 快速開始
 
 需要 uv 與已啟動的 Docker Desktop／Docker Engine。第一次下載 Python 3.12、依賴與 MySQL image 需要網路。
+
+以下步驟供全新本機環境使用。`configure_local.py` 會保留既有設定，`bootstrap_data.py` 會重建合成資料。若已有 `.local/bootstrap.env`、`.local/runtime.env` 或既有資料庫，請先查閱[操作細節](docs/operations.md)，避免直接重跑初始化。只想查看示例可直接開啟[合成資料報告](reports/mock-demo.json)。
 
 ```powershell
 uv sync --frozen --python 3.12
