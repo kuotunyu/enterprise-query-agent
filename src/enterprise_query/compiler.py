@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 import calendar
-from enterprise_query.contracts import QueryPlan, TimeRange
+from enterprise_query.contracts import QueryPlan, TimeRange, validate_state
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,10 @@ DIMENSIONS = {
 
 
 def compile_plan(plan: QueryPlan) -> list[CompiledQuery]:
+    for condition in plan.filters:
+        if condition.field == 'state':
+            for value in ([condition.value] if isinstance(condition.value, str) else condition.value):
+                validate_state(value)
     ranges = [('current', plan.time_range)]
     if plan.comparison == 'previous_period':
         ranges.append(('previous', previous_range(plan.time_range)))

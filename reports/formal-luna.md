@@ -1,6 +1,6 @@
 # Luna 三方法一次正式比較
 
-2026-09-14，`formal-001` 完成。**40 原題的嚴格契約成功數：A 30、B 23、C 31。** C 比 A 多一題；這個小型、同領域、同模型研究不能證明一般性優勢。共通支援子集反而以固定模板 A 最穩定。
+2026-09-14，`formal-001` 完成。**40 道原題中，A 通過 30 題、B 通過 23 題、C 通過 31 題。** C 比 A 多通過一題，這個小型、同領域、同模型的比較不足以推論一般性優勢。共通支援的 31 題中，固定模板 A 通過最多（30 題）。每題每種做法只評一次，無法比較跨次穩定性。
 
 完整機器可讀摘要：[formal-luna.json](formal-luna.json)。三輪公開開發結果：[development-luna.json](development-luna.json)。操作展示：[demo.md](../docs/demo.md)。以下為本機實測；發布來源的換行正規化雜湊對照見 [publication-provenance.json](publication-provenance.json)，不改寫原研究雜湊。
 

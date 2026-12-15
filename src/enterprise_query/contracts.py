@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -20,6 +21,34 @@ class TimeRange(StrictModel):
         if self.start >= self.end:
             raise ValueError('start must precede exclusive end')
         return self
+
+
+# Brazilian federative units, including the Federal District. Valid codes
+# need not have rows in the current dataset or period.
+STATE_CODES = frozenset('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split())
+
+
+class InvalidState(ValueError):
+    pass
+
+
+def validate_state(value: str) -> None:
+    if not value.isascii() or value.upper() not in STATE_CODES:
+        raise InvalidState('invalid Brazilian state code')
+
+
+def state_reply(reply: str | None) -> list[str]:
+    text = (reply or '').strip()
+    if text == '不限州別':
+        return []
+    if not re.fullmatch(r'[A-Za-z]{2}州?(?:(?:\s*[、,，]\s*|\s+)[A-Za-z]{2}州?)*', text):
+        raise InvalidState('expected state codes or explicit removal')
+    codes = re.findall(r'[A-Z]{2}', text.upper())
+    if len(codes) > 50:
+        raise InvalidState('too many state codes')
+    for code in codes:
+        validate_state(code)
+    return codes
 
 
 class Filter(StrictModel):
