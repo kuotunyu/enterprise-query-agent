@@ -2,7 +2,7 @@ import asyncio
 import time
 import copy
 from dataclasses import dataclass, field
-from .contracts import AnswerEnvelope, PlannerDecision
+from .contracts import AnswerEnvelope, PlannerDecision, InvalidState, state_reply
 from .providers import configured_provider
 
 @dataclass
@@ -124,6 +124,7 @@ class Service:
                 remaining=self.processing_timeout-t.active
                 if remaining<=0: return self._stamp(envelope('timeout',f'任務已達 {self.processing_timeout:g} 秒實際處理上限。'),r,t)
                 async with asyncio.timeout(remaining):
+                    expected_states = state_reply(r.clarification) if t.memory.get('awaiting_state') else None
                     # Waiting for a provider slot is cancellable; no thread is queued yet.
                     queued=time.perf_counter()
                     try:
@@ -164,6 +165,16 @@ class Service:
                             from .facts import build_answer
                             prepare=getattr(self.provider,'prepare',None)
                             plan,queries=prepare(decision) if prepare else (decision.plan,compile_plan(decision.plan))
+                            if expected_states is not None:
+                                actual = [f for f in plan.filters if f.field == 'state']
+                                if len(actual) != int(bool(expected_states)):
+                                    raise InvalidState('state correction was not applied')
+                                if actual:
+                                    value = actual[0].value
+                                    codes = [value] if isinstance(value, str) else value
+                                    if {code.upper() for code in codes} != set(expected_states):
+                                        raise InvalidState('state correction does not match')
+                                t.memory.pop('awaiting_state', None)
                             if t.sql+len(queries)>3: answer=envelope('rejected','已達每任務 3 條業務 SELECT 上限；请建立新任務。')
                             else:
                                 t.executor=self.executor_factory()
@@ -186,6 +197,13 @@ class Service:
                                     validate=getattr(self.provider,'validate_results',None)
                                     if validate: validate(plan,results)
                                     answer=build_answer(plan,results)
+            except InvalidState:
+                if t.clarifications >= 2:
+                    answer = envelope('rejected', '已達兩輪澄清上限；請以完整問題建立新任務。')
+                else:
+                    t.clarifications += 1
+                    t.memory['awaiting_state'] = True
+                    answer = envelope('needs_clarification', '州別需使用巴西兩碼代號。請重新提供完整州別，例如 SP、RJ，或回覆「不限州別」。')
             except (TimeoutError, asyncio.TimeoutError):
                 if t.attempts and t.attempts[-1]['status']=='started': t.attempts[-1].update(status='timeout',error_type='TimeoutError')
                 if t.executor is not None:

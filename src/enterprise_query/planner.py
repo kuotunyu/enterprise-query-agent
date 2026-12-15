@@ -2,7 +2,7 @@
 import calendar
 import re
 from datetime import date
-from .contracts import PlannerDecision, QueryPlan, TimeRange, Filter
+from .contracts import PlannerDecision, QueryPlan, TimeRange, Filter, state_reply
 
 DEVELOPMENT_QUESTIONS = [
  '2018年7月GMV、訂單數與AOV', '2018年7月不含運商品金額', '2018年7月GMV按品類',
@@ -72,6 +72,8 @@ class MockPlanner:
         states=re.findall(r'(?<![A-Z])([A-Z]{2})\s*州',text.upper())
         for state in ['SP','RJ']:
             if state in text.upper() and state not in states: states.append(state)
+        if memory.get('awaiting_state'):
+            states = state_reply(c)
         if states: filters.append(Filter(field='state',operator='eq' if len(states)==1 else 'in',value=states[0] if len(states)==1 else states))
         top=re.search(r'前\s*(\d+)\s*名',text)
         try:

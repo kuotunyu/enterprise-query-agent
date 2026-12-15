@@ -12,7 +12,7 @@ def test_engine_exists():
 def test_filter_injection_is_bound():
     from enterprise_query.compiler import compile_plan
     value = "SP' OR 1=1 --"
-    plan = QueryPlan(time_range={'start':'2018-07-01','end':'2018-08-01'}, filters=[{'field':'state','value':value}])
+    plan = QueryPlan(time_range={'start':'2018-07-01','end':'2018-08-01'}, filters=[{'field':'category','value':value}])
     q = compile_plan(plan)[0]
     assert value not in q.sql and value in q.parameters
 
@@ -97,4 +97,4 @@ def test_real_timeout_stops_query(engine):
 def test_truncation_and_injected_filter(engine):
     r = engine.execute('SELECT a.order_id FROM orders a CROSS JOIN orders b CROSS JOIN orders c CROSS JOIN orders d')
     assert len(r.rows)==200 and r.truncated
-    assert answer(engine,['gmv'],filters=[{'field':'state','value':"SP' OR 1=1 --"}]).status == 'empty'
+    assert answer(engine,['gmv'],filters=[{'field':'category','value':"SP' OR 1=1 --"}]).status == 'empty'

@@ -108,3 +108,27 @@ def test_old_cancel_response_cannot_overwrite_new_task(cancel_response):
         expect(page.locator('#result-status')).to_have_text('answered')
         expect(page.locator('#status')).to_have_text('查詢狀態：answered')
         browser.close()
+
+
+@pytest.mark.ui
+@pytest.mark.skipif(not os.getenv('EQA_WEB_URL'), reason='requires isolated web app')
+def test_invalid_state_can_be_corrected_before_first_select():
+    from playwright.sync_api import sync_playwright, expect
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(os.environ['EQA_WEB_URL'])
+        page.locator('#question').fill('2018年7月ZZ州GMV')
+        with page.expect_response('**/api/ask') as initial:
+            page.locator('#submit').click()
+        assert initial.value.json()['usage']['sql_selects'] == 0
+        expect(page.locator('#clarification')).to_be_visible()
+        page.locator('#reply').fill('SP')
+        with page.expect_response('**/api/ask') as corrected:
+            page.locator('#clarify-form button').click()
+        result = corrected.value.json()
+        assert result['usage']['sql_selects'] == 1
+        assert result['evidence'][0]['parameters'][-1] == 'SP'
+        expect(page.locator('#result-status')).to_have_text('answered')
+        browser.close()

@@ -1,6 +1,7 @@
 """Baseline A: finite published SQL templates; typed slots only, no semantic compiler."""
 from datetime import date, timedelta
 from dataclasses import dataclass
+from .contracts import validate_state
 
 @dataclass(frozen=True)
 class Statement:
@@ -41,6 +42,8 @@ def prior(period):
     return period.start-(period.end-period.start),period.start
 
 def bind_template(slots):
+    if slots.state is not None:
+        validate_state(slots.state)
     parameters=(slots.period.start,slots.period.end,slots.state,slots.state)
     statements=[Statement(TEMPLATES[slots.template_id],parameters,'current')]
     if slots.comparison=='previous_period':
