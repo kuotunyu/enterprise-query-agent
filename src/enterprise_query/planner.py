@@ -24,14 +24,15 @@ class MockPlanner:
         c = request.clarification or ''
         text = q + ' ' + c
         # The mock only understands a single whole month; never silently discard
-        # explicitly narrower dates or a multi-month span.
+        # explicitly narrower dates or a multi-month span. 「月中」 can mean mid-month
+        # or during the month, so it is refused rather than guessed.
         if (re.search(r'\d+\s*(?:日|號)',text) or
                 re.search(r'\d{4}[-/]\d{1,2}[-/]\d{1,2}',text) or
                 re.search(r'月\s*(?:至|到|—|~|～|-)\s*(?:20\d{2}\s*年\s*)?\d',text) or
                 re.search(r'月\s*[、，,和與及跟/&＋+]\s*(?:20\d{2}\s*年\s*)?\d{1,2}\s*月',text) or
-                re.search(r'[上中下]旬|[上下前後]半(?:個)?月|(?<!每)月[初底末]|[一二三四五六七八九十]+\s*[日號]|'
+                re.search(r'[上中下]旬|[上下前後]半|(?<!每)月(?:份)?\s*[的之]?\s*(?:[初中底末頭尾](?!\s*[\d一二兩三四五六七八九十]+\s*(?:名|大|個|項))|[週周]末|結束前)|[一二三四五六七八九十]+\s*[日號]|'
                           r'(?:第|前|後|首|最後)\s*[一二兩三四五六七八九十\d]*\s*(?:個\s*)?(?:[週周天日]|星期|禮拜)',text)):
-            return PlannerDecision(action='unsupported',message='Mock 示範只支援單一完整月份；此明示日期區間無法可靠解讀，未執行查詢。')
+            return PlannerDecision(action='unsupported',message='Mock 示範只支援單一完整月份；此明示日期區間無法可靠解讀，未執行查詢。若要整個月，請只寫年月，例如「2018年7月」。')
         if any(w.lower() in text.lower() for w in ['毛利','成本','ROI','廣告','原因','因果','刪除','DROP','UPDATE','INSERT','密碼','憑證']):
             return PlannerDecision(action='unsupported', message='此資料不支持成本、廣告、因果推論或資料修改；可查詢歷史交易描述性指標。')
         metric = None

@@ -46,7 +46,9 @@ def display(value, units):
 def build_answer(plan: QueryPlan, results):
     result = results[0]
     rows = [derived(r) for r in result.rows]
-    nonempty = bool(rows) and any(r.get('population_count',r.get('eligible',0)) for r in rows)
+    has_data = lambda items: any(r.get('population_count',r.get('eligible',0)) for r in items)
+    nonempty = has_data(rows)
+    previous_only = not nonempty and len(results)>1 and has_data(results[1].rows)
     limitations = ['合成資料，僅供工程示範；mock 不代表模型能力。' if result.dataset_id.startswith('synthetic') else '歷史資料，不代表即時營運。',
                    '來源 DATETIME 不作時區換算；日期區間含起日、不含迄日。',
                    '完整月範圍是前作分析採用的 coverage policy，非獨立證實的完整性。']
@@ -88,6 +90,8 @@ def build_answer(plan: QueryPlan, results):
             for metric in plan.metric_ids:
                 additive = metric in ('gmv','merchandise_value','payment_value','delivered_order_count')
                 cv = current.get(metric) if current else (Decimal(0) if additive else None)
+                if previous_only:  # No current population: missing, not zero.
+                    cv = None
                 pv = before.get(metric) if before else (Decimal(0) if additive else None)
                 row[metric]=cv
                 row[metric+'_previous']=pv
@@ -95,7 +99,8 @@ def build_answer(plan: QueryPlan, results):
                 row[metric+'_growth']=divide(row[metric+'_change'],pv) if allowed else None
             rows.append(row)
     if plan.sort == 'value_desc':
-        rows.sort(key=lambda r:(r.get(plan.metric_ids[0]) is None, -(r.get(plan.metric_ids[0]) or 0), str([r.get(d) for d in plan.dimensions])))
+        rank = plan.metric_ids[0]+('_previous' if previous_only else '')
+        rows.sort(key=lambda r:(r.get(rank) is None, -(r.get(rank) or 0), str([r.get(d) for d in plan.dimensions])))
     if len(rows)>plan.top_k:
         limitations.append(f'僅展示前 {plan.top_k} 組；不據此推算全體總數。')
         rows=rows[:plan.top_k]
@@ -117,8 +122,11 @@ def build_answer(plan: QueryPlan, results):
                     facts.append(AnswerFact(metric_id=metric+'_'+suffix, value=value, unit=units,
                                             display=display(value, units), result_reference=refs,
                                             calculation=calculation))
+    message = '已依指定口徑查得結果。' if nonempty else '指定期間／篩選條件沒有符合資料；不是金額為零。'
+    if previous_only:
+        message += '前期有資料，列於 previous 欄；差額與月增率不計算。'
     return AnswerEnvelope(status='answered' if nonempty else 'empty',
-        message=('已依指定口徑查得結果。' if nonempty else '指定期間／篩選條件沒有符合資料；不是金額為零。'),
-        facts=facts if nonempty else [],table=rows if nonempty else [],definition=[DEFINITIONS[m] for m in plan.metric_ids],
+        message=message,
+        facts=facts if nonempty or previous_only else [],table=rows if nonempty or previous_only else [],definition=[DEFINITIONS[m] for m in plan.metric_ids],
         population='全部訂單狀態' if 'payment_value' in plan.metric_ids else 'delivered',time_range=plan.time_range,
         coverage=cov,limitations=limitations,evidence=results)

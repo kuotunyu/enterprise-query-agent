@@ -204,3 +204,18 @@ def test_mock_does_not_drop_explicit_day_ranges_or_states():
 def test_mock_still_answers_full_month_questions_that_look_like_day_ranges():
     for text in ['2018年7月GMV','2018年7月及5大品類GMV','2018年7月前5名品類GMV']:
         assert MockPlanner().decide(req(text),{}).action == 'query', text
+
+
+def test_mock_refuses_mid_month_wording_instead_of_answering_the_whole_month():
+    # The stored period must not be reused for the refused wording either.
+    for text in ['2018年7月中GMV','2018年7月中的訂單數','2018 年 7 月 中 GMV','2018年7月份中GMV','上個月中GMV',
+                 '2018年7月中旬GMV','2018年7月份初GMV','2018年7月底GMV','2018年7月頭GMV','2018年7月尾GMV',
+                 '2018年7月前半GMV','2018年上半年GMV','不要2018年7月中，要月底的GMV',
+                 '2018年7月的初期GMV','2018年7月的底GMV','2018年7月之中GMV','2018年7月週末GMV','2018年7月結束前GMV']:
+        decision=MockPlanner().decide(req(text),{'period':'2018-07-01'})
+        assert decision.action=='unsupported' and '整個月' in decision.message, text
+    # Unambiguous "during the month" wording still means the whole month.
+    for text in ['2018年7月的訂單數','2018年7月當中的訂單數','2018年7月整月GMV','2018年7月份GMV','2018年7月GMV，不是月平均',
+                 '2018年7月期間GMV','2018年7月的頭5名品類GMV']:
+        plan=MockPlanner().decide(req(text),{}).plan
+        assert (str(plan.time_range.start),str(plan.time_range.end))==('2018-07-01','2018-08-01'), text
