@@ -27,7 +27,10 @@ class MockPlanner:
         # explicitly narrower dates or a multi-month span.
         if (re.search(r'\d+\s*(?:日|號)',text) or
                 re.search(r'\d{4}[-/]\d{1,2}[-/]\d{1,2}',text) or
-                re.search(r'月\s*(?:至|到|—|~|～|-)\s*(?:20\d{2}\s*年\s*)?\d',text)):
+                re.search(r'月\s*(?:至|到|—|~|～|-)\s*(?:20\d{2}\s*年\s*)?\d',text) or
+                re.search(r'月\s*[、，,和與及跟/&＋+]\s*(?:20\d{2}\s*年\s*)?\d{1,2}\s*月',text) or
+                re.search(r'[上中下]旬|[上下前後]半(?:個)?月|(?<!每)月[初底末]|[一二三四五六七八九十]+\s*[日號]|'
+                          r'(?:第|前|後|首|最後)\s*[一二兩三四五六七八九十\d]*\s*(?:個\s*)?(?:[週周天日]|星期|禮拜)',text)):
             return PlannerDecision(action='unsupported',message='Mock 示範只支援單一完整月份；此明示日期區間無法可靠解讀，未執行查詢。')
         if any(w.lower() in text.lower() for w in ['毛利','成本','ROI','廣告','原因','因果','刪除','DROP','UPDATE','INSERT','密碼','憑證']):
             return PlannerDecision(action='unsupported', message='此資料不支持成本、廣告、因果推論或資料修改；可查詢歷史交易描述性指標。')

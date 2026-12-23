@@ -192,7 +192,15 @@ def test_inflight_timeout_preserves_late_usage_and_provider_isolation():
 
 def test_mock_does_not_drop_explicit_day_ranges_or_states():
     planner=MockPlanner()
-    for question in ['2018年7月10日至20日GMV','2018年6月至7月GMV','2018年6月到2018年7月GMV']:
+    for question in ['2018年7月10日至20日GMV','2018年6月至7月GMV','2018年6月到2018年7月GMV',
+                     '2018年7月上旬GMV','2018年7月下半月GMV','2018年7月第一週GMV','2018年7月初GMV',
+                     '2018年7月十日GMV','2018年7月和8月GMV','2018年7月、2018年8月GMV',
+                     '2018年7月前10天GMV','2018年7月第兩週GMV','2018年7月跟8月GMV']:
         assert planner.decide(req(question),{}).action in {'unsupported','clarify'}
     decision=planner.decide(req('2018年7月MG州GMV'),{})
     assert decision.plan.filters[0].value=='MG'
+
+
+def test_mock_still_answers_full_month_questions_that_look_like_day_ranges():
+    for text in ['2018年7月GMV','2018年7月及5大品類GMV','2018年7月前5名品類GMV']:
+        assert MockPlanner().decide(req(text),{}).action == 'query', text
