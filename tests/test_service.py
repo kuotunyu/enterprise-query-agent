@@ -201,6 +201,40 @@ def test_mock_does_not_drop_explicit_day_ranges_or_states():
     assert decision.plan.filters[0].value=='MG'
 
 
+@pytest.mark.parametrize('question, clarification', [
+    ('2018年7月GMV比2018年5月多多少', None),
+    ('2018 年 7 月 GMV 相較 2017 年 12 月', None),
+    ('2018年7月的訂單數跟5月份差多少', None),
+    ('2018年7月GMV比五月少嗎', None),
+    ('2018-07 的 GMV 與 2018/05 比較', None),
+    ('2018年7月GMV vs 2018-05', None),
+    ('2018年7、5月GMV', None),
+    ('2018年5至7月GMV', None),
+    ('2018 年 五 到 七 月的訂單數', None),
+    ('5、7月的GMV', None),
+    ('2018年7月GMV比2018年6月多多少', '含運 GMV'),
+    ('2018年7月營收', '含運 GMV，比5月多多少'),
+    ('2018年7月營收', '含運 GMV，2018年5月相比如何'),
+    ('2018年7月營收', '含運 GMV，拿 5 月來比較'),
+    ('GMV', '2018年7月比5月'),
+])
+def test_mock_rejects_multiple_explicit_months_before_reusing_memory(question, clarification):
+    memory = {'period': '2018-03-01'}
+    decision = MockPlanner().decide(req(question, clarification), memory)
+    assert decision.action == 'unsupported' and decision.plan is None
+    assert memory == {'period': '2018-03-01'}
+
+
+def test_mock_respects_month_override_and_previous_period():
+    planner = MockPlanner()
+    corrected = planner.decide(req('2018年7月GMV', '改成2018年5月'), {})
+    assert corrected.plan.time_range.start == date(2018, 5, 1)
+    assert corrected.plan.comparison == 'none'
+    previous = planner.decide(req('2018年7月GMV比上月'), {})
+    assert previous.plan.time_range.start == date(2018, 7, 1)
+    assert previous.plan.comparison == 'previous_period'
+
+
 def test_mock_still_answers_full_month_questions_that_look_like_day_ranges():
     for text in ['2018年7月GMV','2018年7月及5大品類GMV','2018年7月前5名品類GMV']:
         assert MockPlanner().decide(req(text),{}).action == 'query', text

@@ -15,6 +15,34 @@ DEVELOPMENT_QUESTIONS = [
  '2018年7月平均客單價', 'GMV多少', '2018年7月刪除訂單', '2018年7月GMV前5名品類',
 ]
 
+# Recognize extra month references even in formats the mock cannot query.
+_MONTH_NUMBER = r'(?:\d{1,2}|[一二三四五六七八九十]{1,3})'
+_MONTH_REFERENCE = re.compile(
+    rf'\d{{4}}\s*[-/]\s*\d{{1,2}}|(?:\d{{4}}\s*年\s*)?{_MONTH_NUMBER}\s*月'
+)
+_SHARED_MONTH_SUFFIX = re.compile(
+    rf'(?<!\d){_MONTH_NUMBER}\s*[、，,和與及跟/&＋+至到—~～-]\s*{_MONTH_NUMBER}\s*月'
+)
+
+
+def _multiple_months(question, clarification):
+    for part in (question, clarification):
+        # Both 「7月比5月」 and 「5至7月」 name multiple months.
+        if len(_MONTH_REFERENCE.findall(part)) > 1 or _SHARED_MONTH_SUFFIX.search(part):
+            return True
+    # A single explicit correction can replace the question's month. A
+    # comparison in the reply (「含運 GMV，比5月多多少」) cannot.
+    reply_month = _MONTH_REFERENCE.search(clarification)
+    if reply_month and _MONTH_REFERENCE.search(question):
+        prefix = clarification[:reply_month.start()]
+        suffix = clarification[reply_month.end():]
+        return bool(
+            re.search(r'(?:比|相較於?|和|與|跟|vs\.?)\s*$', prefix, re.I)
+            or re.match(r'份?\s*(?:相比|比較|來比|對比|的差異|差多少)', suffix)
+        )
+    return False
+
+
 class MockPlanner:
     mode = 'mock'
     last_usage = {}
@@ -26,7 +54,8 @@ class MockPlanner:
         # The mock only understands a single whole month; never silently discard
         # explicitly narrower dates or a multi-month span. 「月中」 can mean mid-month
         # or during the month, so it is refused rather than guessed.
-        if (re.search(r'\d+\s*(?:日|號)',text) or
+        if (_multiple_months(q, c) or
+                re.search(r'\d+\s*(?:日|號)',text) or
                 re.search(r'\d{4}[-/]\d{1,2}[-/]\d{1,2}',text) or
                 re.search(r'月\s*(?:至|到|—|~|～|-)\s*(?:20\d{2}\s*年\s*)?\d',text) or
                 re.search(r'月\s*[、，,和與及跟/&＋+]\s*(?:20\d{2}\s*年\s*)?\d{1,2}\s*月',text) or
